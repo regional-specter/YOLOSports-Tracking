@@ -1,0 +1,44 @@
+# Basketball tracking pipeline config.
+# Relative paths are resolved against the basketball/ folder.
+
+model:
+  weights: models/yolo26m.pt   # yolo26{n,s,m,l,x}.pt, downloaded automatically on first run
+  device: mps                  # mps (Apple Silicon) | cuda:0 | cpu
+  imgsz: 1280                  # players are small in wide shots; a larger input size helps recall
+  conf: 0.25
+  iou: 0.7
+  classes: [0]                 # COCO "person"
+
+tracker:
+  config: configs/botsort.yaml
+
+court:
+  # Leeway outside the court lines, in court units (m for FIBA, ft for NBA).
+  # A detection is kept only if its foot point projects inside court + margin.
+  margin: 1.0
+
+teams:
+  enabled: true
+  n_clusters: 2                # set 3 to give referees their own cluster
+  sample_frames: 24            # frames sampled across the video to learn jersey colours
+  # Clusters are ordered lightest jersey first, so names/colors follow that order.
+  names: ["Team A", "Team B"]
+  colors: null                 # null = use the learned jersey colours; or BGR lists, e.g. [[255,255,255],[40,40,200]]
+
+annotate:
+  draw_court_lines: true       # projected court lines on the video (shows calibration quality)
+  trail_length: 45             # frames of path history drawn under each player on the video
+  show_ids: true
+
+minimap:
+  enabled: true
+  width_px: 640                # rendered width before being placed on the frame
+  width_frac: 0.34             # fraction of the frame width the minimap takes up
+  position: bottom-right       # top-left | top-right | bottom-left | bottom-right
+  trail_length: 150            # frames of path history on the minimap
+  smoothing: 0.5               # EMA factor for court positions (0 = none, closer to 1 = smoother)
+
+output:
+  dir: data/output
+  h264: true                   # re-encode with ffmpeg to H.264 so the mp4 plays everywhere
+  export_csv: true             # per-frame track positions (pixel + court coords)

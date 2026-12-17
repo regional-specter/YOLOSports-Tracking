@@ -1,0 +1,23 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+
+# Model weights (downloaded automatically)
+*.pt
+*.onnx
+*.engine
+*.mlpackage/
+
+# Footage and rendered outputs (large); keep folder placeholders
+**/data/videos/*
+**/data/output/*
+!**/data/videos/.gitkeep
+!**/data/output/.gitkeep
+runs/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/

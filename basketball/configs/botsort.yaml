@@ -1,0 +1,21 @@
+# BoT-SORT settings for Ultralytics' built-in tracker, tuned for fixed-camera basketball.
+# Reference defaults: ultralytics/cfg/trackers/botsort.yaml
+
+tracker_type: botsort
+track_high_thresh: 0.25   # first-stage association threshold
+track_low_thresh: 0.1     # second-stage association threshold (recovers low-confidence boxes)
+new_track_thresh: 0.25    # minimum confidence to start a new track
+track_buffer: 60          # frames a lost track is kept alive; players occlude each other a lot
+match_thresh: 0.8
+fuse_score: True
+
+# Global motion compensation. Fixed camera: none (faster).
+# If the footage pans or zooms a little, switch to sparseOptFlow.
+gmc_method: none
+
+# Appearance re-identification. "auto" reuses the detector's own features (cheap).
+# Teammates wear identical kits, so ReID mainly stops IDs swapping between teams.
+proximity_thresh: 0.5
+appearance_thresh: 0.8
+with_reid: True
+model: auto
