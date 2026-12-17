@@ -12,6 +12,14 @@ model:
 tracker:
   config: configs/botsort.yaml
 
+camera:
+  mode: static                 # static | moving (pan/zoom broadcast footage)
+  # moving only: on-screen graphics to ignore when estimating camera motion,
+  # as [x1, y1, x2, y2] fractions of the frame (scoreboard, channel logos).
+  ignore_rects: []
+  min_inliers: 120             # SIFT inliers below this -> start a new keyframe
+  cache: true                  # cache per-frame homographies in the output dir
+
 court:
   # Leeway outside the court lines, in court units (m for FIBA, ft for NBA).
   # A detection is kept only if its foot point projects inside court + margin.
@@ -26,9 +34,11 @@ teams:
   colors: null                 # null = use the learned jersey colours; or BGR lists, e.g. [[255,255,255],[40,40,200]]
 
 annotate:
+  shade_outside: 0.45          # darken everything outside the projected court (0 = off)
   draw_court_lines: true       # projected court lines on the video (shows calibration quality)
   trail_length: 45             # frames of path history drawn under each player on the video
   show_ids: true
+  min_track_frames: 5          # hide a track until it has been seen this many frames (suppresses flicker)
 
 minimap:
   enabled: true

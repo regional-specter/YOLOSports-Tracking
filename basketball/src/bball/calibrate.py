@@ -133,7 +133,8 @@ def main(argv=None) -> None:
             print(f"Reprojection error: {calib.reprojection_error_px:.2f}px"
                   + (f"  outliers (red): {outliers}" if outliers else ""))
             if cv2.waitKey(0) & 0xFF == ord("y"):
-                calib.save(out, source_video=str(args.video), frame_index=args.frame)
+                calib.frame_index = args.frame
+                calib.save(out, method="points", source_video=str(args.video))
                 cv2.imwrite(str(out.with_name(out.stem + "_check.jpg")), preview)
                 print(f"Saved {out}")
                 break

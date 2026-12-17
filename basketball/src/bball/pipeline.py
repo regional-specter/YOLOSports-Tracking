@@ -21,17 +21,18 @@ import numpy as np
 from ultralytics import YOLO
 
 from . import PROJECT_ROOT
-from .annotate import draw_court_lines, draw_hud, draw_player, draw_trail, overlay
+from .annotate import draw_court_lines, draw_hud, draw_player, draw_trail, overlay, shade_outside
+from .camera import estimate_trajectory
 from .config import DEFAULT_CONFIG, load_config, resolve
 from .court import CourtSpec, get_court
-from .homography import Calibration, foot_points, inside_court, project
+from .homography import Calibration, court_mask, court_polygon, foot_points, inside_court, project
 from .minimap import Minimap
-from .teams import TeamClassifier, jersey_feature
+from .teams import TeamClassifier, floor_color, jersey_feature
 
 UNKNOWN_COLOR = (160, 160, 160)
 
 
-def fit_teams(model: YOLO, video: Path, calib: Calibration, spec: CourtSpec, cfg: dict) -> TeamClassifier:
+def fit_teams(model: YOLO, video: Path, homography_at, spec: CourtSpec, cfg: dict) -> TeamClassifier:
     """Learn jersey colours from detections on frames sampled across the whole video."""
     m, t = cfg["model"], cfg["teams"]
     cap = cv2.VideoCapture(str(video))
@@ -45,15 +46,17 @@ def fit_teams(model: YOLO, video: Path, calib: Calibration, spec: CourtSpec, cfg
         r = model.predict(frame, classes=m["classes"], conf=max(m["conf"], 0.4), imgsz=m["imgsz"],
                           device=m["device"], verbose=False)[0]
         xyxy = r.boxes.xyxy.cpu().numpy()
-        keep = inside_court(project(calib.H, foot_points(xyxy)), spec, cfg["court"]["margin"])
+        H = homography_at(int(idx))
+        keep = inside_court(project(H, foot_points(xyxy)), spec, cfg["court"]["margin"])
+        floor = floor_color(frame, court_mask(frame.shape, np.linalg.inv(H), spec))
         for box in xyxy[keep]:
-            f = jersey_feature(frame, box)
+            f = jersey_feature(frame, box, floor)
             if f is not None:
                 feats.append(f)
     cap.release()
 
     clf = TeamClassifier(t["n_clusters"])
-    clf.fit(np.array(feats))
+    clf.fit(feats)
     print(f"Team colours learned from {len(feats)} player crops: {clf.center_colors_bgr()} (BGR, light -> dark)")
     return clf
 
@@ -81,10 +84,23 @@ def run(video: Path, calib: Calibration, cfg: dict, out_path: Path,
     if tuple(calib.frame_size) != (w, h):
         print(f"WARNING: calibration was made at {calib.frame_size}, video is {(w, h)}. Re-calibrate.")
 
+    # Image -> court homography for each frame. Static camera: one for all frames.
+    # Moving (broadcast) camera: propagated from the calibrated frame by keyframe matching.
+    cam = cfg.get("camera", {})
+    if cam.get("mode", "static") == "moving":
+        cache = resolve(cfg["output"]["dir"]) / f".{video.stem}_camera.npy" if cam.get("cache", True) else None
+        if cache and cache.exists() and cache.stat().st_mtime < video.stat().st_mtime:
+            cache.unlink()
+        Hs = estimate_trajectory(video, calib.H, calib.frame_index, cam.get("ignore_rects", []),
+                                 min_inliers=cam.get("min_inliers", 120), cache=cache)
+        homography_at = lambda i: Hs[min(i, len(Hs) - 1)]
+    else:
+        homography_at = lambda i: calib.H
+
     model = YOLO(str(resolve(m["weights"])))
 
     # Teams
-    teams = fit_teams(model, video, calib, spec, cfg) if cfg["teams"]["enabled"] else None
+    teams = fit_teams(model, video, homography_at, spec, cfg) if cfg["teams"]["enabled"] else None
     names = cfg["teams"]["names"]
     if teams:
         colors = [tuple(c) for c in cfg["teams"]["colors"]] if cfg["teams"]["colors"] else teams.center_colors_bgr()
@@ -93,8 +109,8 @@ def run(video: Path, calib: Calibration, cfg: dict, out_path: Path,
     else:
         colors, legend = [], []
 
-    # Static drawing data
-    court_lines_px = [np.round(project(calib.H_inv, pl)).astype(np.int32) for pl in spec.lines()]
+    court_lines = spec.lines()
+    floor = None
     minimap = Minimap(spec, width_px=mm["width_px"]) if mm["enabled"] else None
 
     # Output
@@ -110,8 +126,9 @@ def run(video: Path, calib: Calibration, cfg: dict, out_path: Path,
     # Per-track state
     display_id: dict[int, int] = {}                       # BoT-SORT id -> compact on-screen number
     smooth: dict[int, np.ndarray] = {}                    # EMA court position
-    px_hist = defaultdict(lambda: deque(maxlen=a["trail_length"]))
-    court_hist = defaultdict(lambda: deque(maxlen=mm["trail_length"]))
+    seen: dict[int, int] = defaultdict(int)               # frames each track has been on court
+    # Trails are kept in court coordinates so they stay on the floor when the camera moves.
+    court_hist = defaultdict(lambda: deque(maxlen=max(mm["trail_length"], a["trail_length"])))
     alpha = mm["smoothing"]
 
     stream = model.track(
@@ -133,31 +150,40 @@ def run(video: Path, calib: Calibration, cfg: dict, out_path: Path,
         else:
             xyxy, ids, confs = np.empty((0, 4)), np.empty(0, int), np.empty(0)
 
+        H = homography_at(fi)
+        H_inv = np.linalg.inv(H)
         feet = foot_points(xyxy)
-        court = project(calib.H, feet)
+        court = project(H, feet)
         on_court = inside_court(court, spec, margin)
 
+        if teams and fi % 10 == 0:  # floor colour shifts as the camera moves; refresh it periodically
+            floor = floor_color(r.orig_img, court_mask(frame.shape, H_inv, spec))
+        if a.get("shade_outside", 0) > 0:
+            shade_outside(frame, court_polygon(H_inv, spec), a["shade_outside"])
         if a["draw_court_lines"]:
-            draw_court_lines(frame, court_lines_px)
+            draw_court_lines(frame, [np.round(project(H_inv, pl)).astype(np.int32) for pl in court_lines])
 
         players, trails, counts = [], [], defaultdict(int)
         for box, tid, conf, fpx, cxy in zip(xyxy[on_court], ids[on_court], confs[on_court],
                                             feet[on_court], court[on_court]):
             tid = int(tid)
+            seen[tid] += 1
+            team = teams.assign(tid, jersey_feature(r.orig_img, box, floor)) if teams else None
+            if seen[tid] < a.get("min_track_frames", 1):
+                continue
             pid = display_id.setdefault(tid, len(display_id) + 1)
-            team = teams.assign(tid, jersey_feature(r.orig_img, box)) if teams else None
             color = colors[team] if team is not None else UNKNOWN_COLOR
             counts[names[team] if team is not None else "?"] += 1
 
             smooth[tid] = cxy if tid not in smooth else alpha * smooth[tid] + (1 - alpha) * cxy
-            px_hist[tid].append(fpx)
             court_hist[tid].append(smooth[tid])
+            hist = np.array(court_hist[tid])
 
-            if len(px_hist[tid]) > 1:
-                draw_trail(frame, np.array(px_hist[tid]), color)
+            if len(hist) > 1 and a["trail_length"] > 0:
+                draw_trail(frame, project(H_inv, hist[-a["trail_length"]:]), color)
             draw_player(frame, box, color, f"#{pid}" if a["show_ids"] else None)
             players.append((smooth[tid], color, str(pid)))
-            trails.append((np.array(court_hist[tid]), color))
+            trails.append((hist[-mm["trail_length"]:], color))
 
             if rows:
                 rows.writerow([fi, round(fi / fps, 3), tid, pid, names[team] if team is not None else "",
@@ -165,7 +191,7 @@ def run(video: Path, calib: Calibration, cfg: dict, out_path: Path,
 
         if minimap:
             overlay(frame, minimap.render(players, trails, legend), mm["width_frac"], mm["position"])
-        draw_hud(frame, [f"frame {fi}   players on court: {int(on_court.sum())}",
+        draw_hud(frame, [f"frame {fi}   on court: {len(players)}",
                          "   ".join(f"{k}: {v}" for k, v in sorted(counts.items()))])
 
         writer.write(frame)

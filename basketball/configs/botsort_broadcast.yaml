@@ -1,0 +1,20 @@
+# BoT-SORT settings for broadcast (moving camera) footage, e.g. SportsMOT.
+# Reference defaults: ultralytics/cfg/trackers/botsort.yaml
+
+tracker_type: botsort
+track_high_thresh: 0.25   # first-stage association threshold
+track_low_thresh: 0.1     # second-stage association threshold (recovers low-confidence boxes)
+new_track_thresh: 0.4     # higher than default: fewer spurious tracks from partial/occluded boxes
+track_buffer: 60          # frames a lost track is kept alive; players occlude each other a lot
+match_thresh: 0.8
+fuse_score: True
+
+# Global motion compensation: needed for panning/zooming broadcast footage.
+gmc_method: sparseOptFlow
+
+# Appearance re-identification. "auto" reuses the detector's own features (cheap).
+# Teammates wear identical kits, so ReID mainly stops IDs swapping between teams.
+proximity_thresh: 0.5
+appearance_thresh: 0.8
+with_reid: True
+model: auto

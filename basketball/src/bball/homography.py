@@ -22,6 +22,7 @@ class Calibration:
     H: np.ndarray = field(default=None)            # image -> court
     reprojection_error_px: float = float("nan")
     inliers: list[bool] = field(default_factory=list)
+    frame_index: int = 0                           # frame the calibration was made on
 
     @property
     def H_inv(self) -> np.ndarray:                 # court -> image
@@ -53,6 +54,7 @@ class Calibration:
         data = {
             "standard": self.standard,
             "frame_size": list(self.frame_size),
+            "frame_index": self.frame_index,
             "reprojection_error_px": round(self.reprojection_error_px, 3),
             "points": [
                 {"name": n, "image": [round(float(v), 2) for v in i],
@@ -72,11 +74,12 @@ class Calibration:
             standard=d["standard"],
             frame_size=tuple(d["frame_size"]),
             names=[p["name"] for p in pts],
-            image_points=np.array([p["image"] for p in pts], dtype=np.float64),
-            court_points=np.array([p["court"] for p in pts], dtype=np.float64),
+            image_points=np.array([p["image"] for p in pts], dtype=np.float64).reshape(-1, 2),
+            court_points=np.array([p["court"] for p in pts], dtype=np.float64).reshape(-1, 2),
             H=np.array(d["H_image_to_court"], dtype=np.float64),
             reprojection_error_px=d.get("reprojection_error_px", float("nan")),
             inliers=[p.get("inlier", True) for p in pts],
+            frame_index=int(d.get("frame_index", 0)),
         )
 
 
@@ -98,3 +101,16 @@ def inside_court(court_pts: np.ndarray, spec: CourtSpec, margin: float = 0.0) ->
     """Boolean mask of court points within the playing area (+ margin)."""
     x, y = court_pts[:, 0], court_pts[:, 1]
     return (x >= -margin) & (x <= spec.length + margin) & (y >= -margin) & (y <= spec.width + margin)
+
+
+def court_polygon(H_inv: np.ndarray, spec: CourtSpec) -> np.ndarray:
+    """The court boundary in image pixels (int32 polygon) for a given court -> image homography."""
+    corners = [(0, 0), (spec.length, 0), (spec.length, spec.width), (0, spec.width)]
+    return np.round(project(H_inv, corners)).astype(np.int32)
+
+
+def court_mask(shape: tuple[int, int], H_inv: np.ndarray, spec: CourtSpec) -> np.ndarray:
+    """uint8 mask (255 inside the court) of the projected playing area."""
+    mask = np.zeros(shape[:2], np.uint8)
+    cv2.fillPoly(mask, [court_polygon(H_inv, spec)], 255)
+    return mask

@@ -15,6 +15,7 @@ dependencies = [
 [project.scripts]
 bball-calibrate = "bball.calibrate:main"
 bball-track = "bball.pipeline:main"
+bball-calibrate-lines = "bball.linefit:main"
 
 [build-system]
 requires = ["hatchling"]

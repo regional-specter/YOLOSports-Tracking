@@ -55,6 +55,30 @@ class CourtSpec:
             "right_free_throw_near": (L - ll, m + hw),
         }
 
+    def line_features(self) -> dict[str, tuple[float, float, float]]:
+        """Straight court lines as (a, b, c) with a*x + b*y + c = 0, for line-based calibration."""
+        L, W, m = self.length, self.width, self.mid_y
+        hw, ll = self.lane_width / 2, self.lane_length
+        return {
+            "far_sideline": (0, 1, 0), "near_sideline": (0, 1, -W),
+            "left_baseline": (1, 0, 0), "right_baseline": (1, 0, -L),
+            "halfcourt": (1, 0, -L / 2),
+            "left_lane_far": (0, 1, -(m - hw)), "left_lane_near": (0, 1, -(m + hw)),
+            "left_ft_line": (1, 0, -ll),
+            "right_lane_far": (0, 1, -(m - hw)), "right_lane_near": (0, 1, -(m + hw)),
+            "right_ft_line": (1, 0, -(L - ll)),
+        }
+
+    def arc_features(self) -> dict[str, tuple[tuple[float, float], float]]:
+        """Circular markings as ((cx, cy), radius). Only click points on the curved part."""
+        L, m, h = self.length, self.mid_y, self.hoop_offset
+        return {
+            "left_three": ((h, m), self.three_radius), "right_three": ((L - h, m), self.three_radius),
+            "center_circle": ((L / 2, m), self.circle_radius),
+            "left_ft_circle": ((self.lane_length, m), self.circle_radius),
+            "right_ft_circle": ((L - self.lane_length, m), self.circle_radius),
+        }
+
     def lines(self, arc_steps: int = 48) -> list[np.ndarray]:
         """Court markings as polylines (each an Nx2 float array in court units)."""
         L, W, m = self.length, self.width, self.mid_y

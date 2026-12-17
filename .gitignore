@@ -17,6 +17,9 @@ __pycache__/
 !**/data/output/.gitkeep
 runs/
 
+# Dataset frame sequences (e.g. SportsMOT v_<id>_c<nnn>/img1); large, re-downloadable
+**/data/v_*/
+
 # OS / editors
 .DS_Store
 .idea/

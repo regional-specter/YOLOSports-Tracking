@@ -10,6 +10,15 @@ from .minimap import text_color
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
+def shade_outside(frame: np.ndarray, court_polygon_px: np.ndarray, strength: float = 0.5) -> np.ndarray:
+    """Darken everything outside the projected court polygon; returns the court mask (uint8)."""
+    mask = np.zeros(frame.shape[:2], np.uint8)
+    cv2.fillPoly(mask, [court_polygon_px], 255)
+    outside = mask == 0
+    frame[outside] = (frame[outside] * (1 - strength)).astype(np.uint8)
+    return mask
+
+
 def draw_court_lines(frame: np.ndarray, polylines_px: list[np.ndarray], color=(230, 230, 230), alpha=0.35) -> None:
     layer = frame.copy()
     for pl in polylines_px:
