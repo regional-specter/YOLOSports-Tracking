@@ -1,4 +1,9 @@
+<div align="center">
+<img width="1280" height="720" alt="image" src="https://github.com/user-attachments/assets/47dca084-5e11-4f9d-8d66-41975519c06c" />
+
+
 # Basketball: player tracking and 2D court reconstruction
+</div>
 
 Fixed-camera basketball footage in, annotated mp4 out:
 
