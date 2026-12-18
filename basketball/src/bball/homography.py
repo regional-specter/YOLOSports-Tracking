@@ -84,11 +84,13 @@ class Calibration:
 
 
 def project(H: np.ndarray, pts) -> np.ndarray:
-    """Apply a homography to Nx2 points."""
-    pts = np.asarray(pts, dtype=np.float64).reshape(-1, 1, 2)
-    if len(pts) == 0:
-        return np.empty((0, 2))
-    return cv2.perspectiveTransform(pts, H).reshape(-1, 2)
+    """Apply a homography to Nx2 points. NaN rows (path breaks) stay NaN."""
+    pts = np.asarray(pts, dtype=np.float64).reshape(-1, 2)
+    out = np.full_like(pts, np.nan)
+    ok = ~np.isnan(pts).any(axis=1)
+    if ok.any():
+        out[ok] = cv2.perspectiveTransform(pts[ok].reshape(-1, 1, 2), H).reshape(-1, 2)
+    return out
 
 
 def foot_points(xyxy: np.ndarray) -> np.ndarray:

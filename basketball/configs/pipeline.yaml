@@ -24,6 +24,15 @@ court:
   # Leeway outside the court lines, in court units (m for FIBA, ft for NBA).
   # A detection is kept only if its foot point projects inside court + margin.
   margin: 1.0
+  # Overlays that can hide players' feet ([x1, y1, x2, y2] frame fractions). A box whose bottom
+  # edge sits on one is cut off, so its position is held instead of updated.
+  # null = reuse camera.ignore_rects.
+  occluders: null
+
+motion:
+  max_gap_frames: 5            # a track unseen for longer starts a fresh path segment
+  max_speed_mps: 11.0          # sprint speed; movement beyond this + tolerance breaks the path
+  jump_tolerance_m: 1.5        # slack for foot-point jitter and smoothing lag (an ID switch jumps further)
 
 teams:
   enabled: true
@@ -32,6 +41,8 @@ teams:
   # Clusters are ordered lightest jersey first, so names/colors follow that order.
   names: ["Team A", "Team B"]
   colors: null                 # null = use the learned jersey colours; or BGR lists, e.g. [[255,255,255],[40,40,200]]
+  min_box_height: 40           # px; smaller crops are too few pixels to vote on jersey colour
+  max_camera_shift_px: 10      # skip votes on frames where the camera moves faster (motion blur)
 
 annotate:
   shade_outside: 0.45          # darken everything outside the projected court (0 = off)
@@ -42,11 +53,23 @@ annotate:
 
 minimap:
   enabled: true
-  width_px: 640                # rendered width before being placed on the frame
-  width_frac: 0.34             # fraction of the frame width the minimap takes up
-  position: bottom-right       # top-left | top-right | bottom-left | bottom-right
+  width_px: 960                # render resolution (it is scaled down when composed, so stays crisp)
+  width_frac: 0.34             # overlay positions only: fraction of the frame width it takes up
+  position: bottom-right       # top-left | top-right | bottom-left | bottom-right | below
+  below_height_frac: 0.6       # position "below": panel height as a fraction of the video height
   trail_length: 150            # frames of path history on the minimap
   smoothing: 0.5               # EMA factor for court positions (0 = none, closer to 1 = smoother)
+
+spacing:
+  enabled: true
+  teams: null                  # team names to measure; null = every cluster (exclude referees in sport configs)
+  team_size: 5
+  min_players: 4               # fewer known players would shrink the shape, so report nothing instead
+  hold_frames: 25              # keep a player's last position this long after they leave the view
+  min_votes: 3                 # a track counts only once its team label is settled...
+  min_label_confidence: 0.6    # ...i.e. at least this share of its votes agree
+  history_s: 8                 # seconds shown in the spacing chart
+  smoothing: 0.7               # EMA on the displayed area (CSV keeps raw values)
 
 output:
   dir: data/output

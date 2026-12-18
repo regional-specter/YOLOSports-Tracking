@@ -64,9 +64,36 @@ def estimate_trajectory(video: Path, H_ref: np.ndarray, ref_index: int = 0, igno
 
     Works at `scale` resolution for speed (results are in full-resolution pixels).
     Propagates forward and backward from the calibrated frame `ref_index`.
+
+    Internally this computes R_t, the homography taking frame-t pixels to reference-frame
+    pixels, so that H_t = H_ref @ R_t. Only R_t is cached (with the settings it depends on),
+    so re-calibrating H_ref never reuses a stale result.
     """
-    if cache and cache.exists():
-        return list(np.load(cache))
+    settings = np.array([ref_index, scale, min_inliers, *np.ravel(ignore_rects or [])], dtype=np.float64)
+    R = _load_cache(cache, settings) if cache else None
+    if R is None:
+        R = _relative_motion(video, ref_index, ignore_rects, scale, min_inliers)
+        if cache:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            np.savez(cache, R=R, settings=settings)
+    Hs = [H_ref @ r for r in R]
+    return [H / H[2, 2] for H in Hs]
+
+
+def _load_cache(cache: Path, settings: np.ndarray) -> np.ndarray | None:
+    if not cache.exists():
+        return None
+    try:
+        d = np.load(cache)
+        if d["settings"].shape == settings.shape and np.allclose(d["settings"], settings):
+            return d["R"]
+    except (OSError, KeyError, ValueError):
+        pass
+    return None
+
+
+def _relative_motion(video: Path, ref_index: int, ignore_rects, scale: float, min_inliers: int) -> np.ndarray:
+    """R_t for every frame: homography from frame-t pixels to reference-frame pixels."""
 
     cap = cv2.VideoCapture(str(video))
     grays = []
@@ -85,7 +112,7 @@ def estimate_trajectory(video: Path, H_ref: np.ndarray, ref_index: int = 0, igno
     S_inv = np.linalg.inv(S)
     matcher = _Matcher()
     Hs: list[np.ndarray | None] = [None] * len(grays)
-    Hs[ref_index] = H_ref / H_ref[2, 2]
+    Hs[ref_index] = np.eye(3)
     stats = {"keyframes": 1, "lost": 0}
 
     def propagate(order: list[int]) -> None:
@@ -112,8 +139,4 @@ def estimate_trajectory(video: Path, H_ref: np.ndarray, ref_index: int = 0, igno
     stats["keyframes"] += 1
     propagate(list(range(ref_index, -1, -1)))
     print(f"camera motion: {len(grays)} frames, {stats['keyframes']} keyframes, {stats['lost']} lost")
-
-    if cache:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        np.save(cache, np.array(Hs))
-    return Hs
+    return np.array(Hs)

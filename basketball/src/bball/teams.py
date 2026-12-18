@@ -83,6 +83,14 @@ class TeamClassifier:
     def predict(self, feature) -> int:
         return int(np.argmin(np.linalg.norm(self.centers - feature[0], axis=1)))
 
+    def confidence(self, track_id: int) -> tuple[float, int]:
+        """(share of votes for the leading team, number of votes) for a track."""
+        votes = self.votes.get(track_id)
+        if not votes:
+            return 0.0, 0
+        total = sum(votes.values())
+        return votes.most_common(1)[0][1] / total, total
+
     def assign(self, track_id: int, feature) -> int | None:
         """Accumulate a vote for this track and return its majority team so far."""
         if feature is not None:

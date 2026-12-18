@@ -7,14 +7,24 @@ camera:
   ignore_rects:
     - [0.0, 0.80, 1.0, 1.0]    # score bug + lower-third banners
 
-tracker:
-  config: configs/botsort_broadcast.yaml
-
 court:
   margin: 0.5
+  # Tight box around the score bug only (it can hide players' feet). The camera mask above is
+  # deliberately generous; this one must not swallow players standing near the bottom edge.
+  occluders:
+    - [0.06, 0.855, 0.93, 0.94]
+
+tracker:
+  config: configs/botsort_broadcast.yaml
 
 teams:
   n_clusters: 3                # two teams + referees
   # Clusters are sorted light -> dark jersey: yellow, grey (FIBA referees), navy.
   names: ["Australia", "Referee", "Philippines"]
-  colors: [[0, 200, 255], [70, 70, 70], [215, 110, 30]]   # BGR: gold, dark grey, blue
+  colors: [[0, 142, 196], [70, 70, 70], [215, 110, 30]]   # BGR: gold #C48E00, dark grey, blue #1E6ED7
+
+spacing:
+  teams: ["Australia", "Philippines"]   # referees are not part of a team's shape
+
+minimap:
+  position: below              # panel under the video, so the map never covers players

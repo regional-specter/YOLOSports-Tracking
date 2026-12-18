@@ -27,10 +27,15 @@ def draw_court_lines(frame: np.ndarray, polylines_px: list[np.ndarray], color=(2
 
 
 def draw_trail(frame: np.ndarray, pts: np.ndarray, color, max_thickness: int = 4) -> None:
-    pts = np.round(np.asarray(pts)).astype(np.int32)
+    """Polyline thickening towards the head. NaN rows are breaks: nothing is drawn across them."""
+    pts = np.asarray(pts, dtype=np.float64)
     n = len(pts)
     for i in range(1, n):
-        cv2.line(frame, tuple(pts[i - 1]), tuple(pts[i]), color, 1 + int(max_thickness * i / n), cv2.LINE_AA)
+        a, b = pts[i - 1], pts[i]
+        if np.isnan(a).any() or np.isnan(b).any():
+            continue
+        cv2.line(frame, tuple(np.round(a).astype(int)), tuple(np.round(b).astype(int)),
+                 color, 1 + int(max_thickness * i / n), cv2.LINE_AA)
 
 
 def draw_player(frame: np.ndarray, box, color, label: str | None = None) -> None:
@@ -66,3 +71,24 @@ def overlay(frame: np.ndarray, img: np.ndarray, width_frac: float, position: str
     y = margin if "top" in position else fh - h - margin
     roi = frame[y:y + h, x:x + w]
     cv2.addWeighted(img, alpha, roi, 1 - alpha, 0, dst=roi)
+
+
+def compose_below(frame: np.ndarray, img: np.ndarray, panel_h: int, side=None, bg=(30, 30, 34)) -> np.ndarray:
+    """Stack the video frame on top of a panel holding `img` scaled to fit.
+
+    side: optional callable (width, height) -> BGR image. If given, `img` is placed on the left
+    and the side image fills the remaining width; otherwise `img` is centred.
+    """
+    fh, fw = frame.shape[:2]
+    pad = max(6, panel_h // 40)
+    s = min((panel_h - 2 * pad) / img.shape[0], (fw - 2 * pad) / img.shape[1])
+    small = cv2.resize(img, (int(img.shape[1] * s), int(img.shape[0] * s)), interpolation=cv2.INTER_AREA)
+    panel = np.full((panel_h, fw, 3), bg, np.uint8)
+    y = (panel_h - small.shape[0]) // 2
+    x = pad if side else (fw - small.shape[1]) // 2
+    panel[y:y + small.shape[0], x:x + small.shape[1]] = small
+    if side:
+        sx = x + small.shape[1] + pad
+        side_img = side(fw - sx - pad, panel_h - 2 * pad)
+        panel[pad:pad + side_img.shape[0], sx:sx + side_img.shape[1]] = side_img
+    return np.vstack([frame, panel])
